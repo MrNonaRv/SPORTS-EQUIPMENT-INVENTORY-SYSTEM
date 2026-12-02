@@ -1,7 +1,15 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useAppContext } from '../context/AppContext';
-import { LogOut, LayoutDashboard, Users, Bell, UserCog, PackagePlus, FileBarChart, Check, X, RefreshCw, Box, Wrench, XCircle, Trophy, Layers, Search, UserCheck, Trash2, Menu, Sun, Moon, AlertTriangle, Plus, Tag, ArrowRight } from 'lucide-react';
-import { BorrowRequest, Equipment, EquipmentConditionAction } from '../types';
+import { LogOut, LayoutDashboard, Users, Bell, UserCog, PackagePlus, FileBarChart, Check, X, RefreshCw, Box, Wrench, XCircle, Trophy, Layers, Search, UserCheck, Trash2, Menu, Sun, Moon, AlertTriangle, Plus, Tag, ArrowRight, Pencil } from 'lucide-react';
+import { 
+  BorrowRequest, 
+  Equipment, 
+  EquipmentConditionAction, 
+  computeAvailableUnits, 
+  computeTotalUnits, 
+  getEquipmentAvailable, 
+  getEquipmentTotal 
+} from '../types';
 import {
   getCategoryMeta,
   DEFAULT_SPORT_CATEGORIES,
@@ -63,6 +71,73 @@ export default function AdminDashboard() {
     action: EquipmentConditionAction;
     quantity: number;
   } | null>(null);
+
+  // Edit Equipment Form / Modal State
+  const [editingEquipment, setEditingEquipment] = useState<Equipment | null>(null);
+  const [editEqCode, setEditEqCode] = useState('');
+  const [editEqName, setEditEqName] = useState('');
+  const [editEqCat, setEditEqCat] = useState('');
+  const [editEqLocation, setEditEqLocation] = useState('');
+  const [editEqDescription, setEditEqDescription] = useState('');
+  const [editEqDamaged, setEditEqDamaged] = useState(0);
+  const [editEqInRepair, setEditEqInRepair] = useState(0);
+  const [editEqError, setEditEqError] = useState<string | null>(null);
+
+  const handleOpenEditModal = (eq: Equipment) => {
+    setEditingEquipment(eq);
+    setEditEqCode(eq.equipmentCode || '');
+    setEditEqName(eq.name);
+    setEditEqCat(eq.category);
+    setEditEqLocation(eq.location || '');
+    setEditEqDescription(eq.description || '');
+    setEditEqDamaged(eq.damaged || 0);
+    setEditEqInRepair(eq.inRepair || 0);
+    setEditEqError(null);
+  };
+
+  const handleSaveEditEquipment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingEquipment) return;
+    setEditEqError(null);
+
+    const safeDamaged = Math.max(0, Math.floor(editEqDamaged || 0));
+    const safeInRepair = Math.max(0, Math.floor(editEqInRepair || 0));
+    const safeRegistered = editingEquipment.registeredTotal !== undefined
+      ? editingEquipment.registeredTotal
+      : Math.max(0, (editingEquipment.total || 0) + (editingEquipment.damaged || 0));
+    const safeBorrowed = editingEquipment.borrowed || 0;
+
+    // Validate that Damaged + InRepair + Borrowed <= Registered Total
+    if (safeDamaged + safeInRepair + safeBorrowed > safeRegistered) {
+      setEditEqError(`Damaged (${safeDamaged}) + Under Repair (${safeInRepair}) + Borrowed (${safeBorrowed}) cannot exceed total stock (${safeRegistered} units).`);
+      return;
+    }
+
+    // Check duplicate code against other items
+    const cleanCode = editEqCode.trim();
+    if (cleanCode) {
+      const duplicate = equipment.find(
+        e => e.id !== editingEquipment.id && e.equipmentCode && e.equipmentCode.toLowerCase() === cleanCode.toLowerCase()
+      );
+      if (duplicate) {
+        setEditEqError(`Equipment Code "${cleanCode}" is already in use by "${duplicate.name}". Equipment codes must be unique.`);
+        return;
+      }
+    }
+
+    await updateEquipment(editingEquipment.id, {
+      equipmentCode: cleanCode || editingEquipment.equipmentCode,
+      name: editEqName.trim() || editingEquipment.name,
+      category: editEqCat.trim() || editingEquipment.category,
+      location: editEqLocation.trim() || 'Main Sports Storage',
+      description: editEqDescription.trim() || undefined,
+      registeredTotal: safeRegistered,
+      damaged: safeDamaged,
+      inRepair: safeInRepair
+    });
+
+    setEditingEquipment(null);
+  };
 
   // New Equipment / Restock Arrival State
   const [eqCode, setEqCode] = useState('');
@@ -319,11 +394,11 @@ export default function AdminDashboard() {
     setTimeout(() => setAddSuccessMessage(null), 5000);
   };
 
-  const totalUnits = filteredAdminEquipment.reduce((acc, eq) => acc + eq.total, 0);
-  const availableUnits = filteredAdminEquipment.reduce((acc, eq) => acc + eq.available, 0);
-  const borrowedUnits = filteredAdminEquipment.reduce((acc, eq) => acc + eq.borrowed, 0);
-  const forRepairUnits = filteredAdminEquipment.reduce((acc, eq) => acc + eq.inRepair, 0);
-  const damagedUnits = filteredAdminEquipment.reduce((acc, eq) => acc + eq.damaged, 0);
+  const totalUnits = filteredAdminEquipment.reduce((acc, eq) => acc + getEquipmentTotal(eq), 0);
+  const availableUnits = filteredAdminEquipment.reduce((acc, eq) => acc + getEquipmentAvailable(eq), 0);
+  const borrowedUnits = filteredAdminEquipment.reduce((acc, eq) => acc + (eq.borrowed || 0), 0);
+  const forRepairUnits = filteredAdminEquipment.reduce((acc, eq) => acc + (eq.inRepair || 0), 0);
+  const damagedUnits = filteredAdminEquipment.reduce((acc, eq) => acc + (eq.damaged || 0), 0);
   const sportsTracksCount = new Set(equipment.map(e => e.category)).size;
 
   const dateStr = now.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
@@ -587,6 +662,8 @@ export default function AdminDashboard() {
                           c => c && c.toLowerCase() !== (eq.equipmentCode || '').toLowerCase()
                         );
                         const isCodesExpanded = expandedCodesId === eq.id;
+                        const itemAvailable = getEquipmentAvailable(eq);
+                        const itemTotal = getEquipmentTotal(eq);
                         return (
                           <tr key={eq.id} className={`transition ${isLight ? 'hover:bg-slate-50 text-[#0a1c38]' : 'hover:bg-blue-800/30 text-slate-300'}`}>
                             <td className="px-6 py-4 font-medium">
@@ -639,19 +716,19 @@ export default function AdminDashboard() {
                                 <span>{eq.category}</span>
                               </span>
                             </td>
-                            <td className={`px-6 py-4 text-center font-bold text-base ${isLight ? 'text-[#0a1c38]' : 'text-white'}`}>{eq.total}</td>
-                            <td className={`px-6 py-4 text-center font-extrabold text-base ${isLight ? 'text-yellow-700' : 'text-yellow-400'}`}>{eq.available} Units</td>
-                            <td className={`px-6 py-4 text-center font-semibold ${isLight ? 'text-blue-800' : 'text-blue-200'}`}>{eq.borrowed}</td>
-                            <td className={`px-6 py-4 text-center font-semibold ${isLight ? 'text-amber-600' : 'text-amber-400'}`}>{eq.inRepair}</td>
-                            <td className={`px-6 py-4 text-center font-semibold ${isLight ? 'text-red-600' : 'text-red-400'}`}>{eq.damaged}</td>
+                            <td className={`px-6 py-4 text-center font-bold text-base ${isLight ? 'text-[#0a1c38]' : 'text-white'}`}>{itemTotal}</td>
+                            <td className={`px-6 py-4 text-center font-extrabold text-base ${isLight ? 'text-yellow-700' : 'text-yellow-400'}`}>{itemAvailable} Units</td>
+                            <td className={`px-6 py-4 text-center font-semibold ${isLight ? 'text-blue-800' : 'text-blue-200'}`}>{eq.borrowed || 0}</td>
+                            <td className={`px-6 py-4 text-center font-semibold ${isLight ? 'text-amber-600' : 'text-amber-400'}`}>{eq.inRepair || 0}</td>
+                            <td className={`px-6 py-4 text-center font-semibold ${isLight ? 'text-red-600' : 'text-red-400'}`}>{eq.damaged || 0}</td>
                             <td className="px-6 py-4 text-center">
-                              {eq.available > 0 ? (
+                              {itemAvailable > 0 ? (
                                 <span className="text-xs font-bold text-yellow-300 bg-yellow-400/20 border border-yellow-400/50 px-2.5 py-1 rounded-full shadow-xs">Available</span>
-                              ) : eq.damaged > 0 ? (
+                              ) : (eq.damaged || 0) > 0 ? (
                                 <span className="text-xs font-bold text-red-300 bg-red-950/70 border border-red-700/60 px-2.5 py-1 rounded-full shadow-xs">Damaged</span>
-                              ) : eq.inRepair > 0 ? (
+                              ) : (eq.inRepair || 0) > 0 ? (
                                 <span className="text-xs font-bold text-amber-300 bg-amber-950/70 border border-amber-700/60 px-2.5 py-1 rounded-full shadow-xs">In Repair</span>
-                              ) : eq.borrowed > 0 ? (
+                              ) : (eq.borrowed || 0) > 0 ? (
                                 <span className="text-xs font-bold text-blue-300 bg-blue-950/80 border border-blue-700/60 px-2.5 py-1 rounded-full shadow-xs">Borrowed</span>
                               ) : (
                                 <span className="text-xs font-bold text-slate-300 bg-slate-800/80 border border-slate-700 px-2.5 py-1 rounded-full shadow-xs">Out of Stock</span>
@@ -662,16 +739,16 @@ export default function AdminDashboard() {
                               <div className="flex items-center justify-center gap-1.5">
                                 <button
                                   type="button"
-                                  disabled={eq.available === 0 && eq.damaged === 0}
+                                  disabled={itemAvailable === 0 && (eq.damaged || 0) === 0}
                                   onClick={() =>
                                     setConditionModal({
                                       equipmentId: eq.id,
-                                      action: eq.available > 0 ? 'mark_repair' : 'move_damaged_to_repair',
+                                      action: itemAvailable > 0 ? 'mark_repair' : 'move_damaged_to_repair',
                                       quantity: 1
                                     })
                                   }
                                   className={`p-1.5 rounded-lg border transition ${
-                                    eq.available === 0 && eq.damaged === 0
+                                    itemAvailable === 0 && (eq.damaged || 0) === 0
                                       ? 'opacity-30 cursor-not-allowed border-slate-600 text-slate-500'
                                       : 'text-amber-400 hover:text-amber-200 border-amber-500/40 bg-amber-950/40 hover:bg-amber-900/60 cursor-pointer'
                                   }`}
@@ -681,7 +758,7 @@ export default function AdminDashboard() {
                                 </button>
                                 <button
                                   type="button"
-                                  disabled={eq.available === 0}
+                                  disabled={itemAvailable === 0}
                                   onClick={() =>
                                     setConditionModal({
                                       equipmentId: eq.id,
@@ -690,7 +767,7 @@ export default function AdminDashboard() {
                                     })
                                   }
                                   className={`p-1.5 rounded-lg border transition ${
-                                    eq.available === 0
+                                    itemAvailable === 0
                                       ? 'opacity-30 cursor-not-allowed border-slate-600 text-slate-500'
                                       : 'text-red-400 hover:text-red-200 border-red-500/40 bg-red-950/40 hover:bg-red-900/60 cursor-pointer'
                                   }`}
@@ -698,13 +775,13 @@ export default function AdminDashboard() {
                                 >
                                   <XCircle className="w-4 h-4" />
                                 </button>
-                                {(eq.damaged > 0 || eq.inRepair > 0) && (
+                                {((eq.damaged || 0) > 0 || (eq.inRepair || 0) > 0) && (
                                   <button 
                                     type="button"
                                     onClick={() =>
                                       setConditionModal({
                                         equipmentId: eq.id,
-                                        action: eq.inRepair > 0 ? 'restore_from_repair' : 'restore_from_damaged',
+                                        action: (eq.inRepair || 0) > 0 ? 'restore_from_repair' : 'restore_from_damaged',
                                         quantity: 1
                                       })
                                     }
@@ -714,6 +791,14 @@ export default function AdminDashboard() {
                                     Restore
                                   </button>
                                 )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditModal(eq)}
+                                  className="p-1.5 rounded-lg border border-blue-500/40 text-yellow-400 hover:text-yellow-200 bg-blue-900/40 hover:bg-blue-800/60 transition cursor-pointer"
+                                  title="Edit equipment details & condition counts"
+                                >
+                                  <Pencil className="w-4 h-4" />
+                                </button>
                                 <button 
                                   onClick={() => {
                                     if (window.confirm(`Are you sure you want to delete ${eq.name}?`)) {
@@ -1617,30 +1702,33 @@ export default function AdminDashboard() {
                        </tr>
                      </thead>
                      <tbody className="divide-y divide-blue-800/40 print:divide-slate-200">
-                       {equipment.map((eq) => (
+                       {equipment.map((eq) => {
+                         const reportAvail = getEquipmentAvailable(eq);
+                         const reportTotal = getEquipmentTotal(eq);
+                         return (
                          <tr key={eq.id} className="hover:bg-blue-800/20 print:hover:bg-transparent">
                            <td className="px-4 py-3 font-medium text-white print:text-black">{eq.name}</td>
                            <td className="px-4 py-3 text-slate-300 print:text-slate-700">{eq.category}</td>
-                           <td className="px-4 py-3 text-center text-white print:text-black font-bold">{eq.total}</td>
-                           <td className="px-4 py-3 text-center text-yellow-400 print:text-blue-900 font-bold font-display text-base">{eq.available}</td>
-                           <td className="px-4 py-3 text-center text-slate-300 print:text-slate-700">{eq.borrowed}</td>
-                           <td className="px-4 py-3 text-center text-amber-400 font-bold">{eq.inRepair}</td>
-                           <td className="px-4 py-3 text-center text-red-400 font-bold">{eq.damaged}</td>
+                           <td className="px-4 py-3 text-center text-white print:text-black font-bold">{reportTotal}</td>
+                           <td className="px-4 py-3 text-center text-yellow-400 print:text-blue-900 font-bold font-display text-base">{reportAvail}</td>
+                           <td className="px-4 py-3 text-center text-slate-300 print:text-slate-700">{eq.borrowed || 0}</td>
+                           <td className="px-4 py-3 text-center text-amber-400 font-bold">{eq.inRepair || 0}</td>
+                           <td className="px-4 py-3 text-center text-red-400 font-bold">{eq.damaged || 0}</td>
                            <td className="px-4 py-3 text-center">
-                             {eq.available > 0 ? (
-                               <span className="text-xs text-yellow-300 font-bold bg-yellow-400/20 border border-yellow-400/50 px-2 py-0.5 rounded-full">Available</span>
-                             ) : eq.inRepair > 0 ? (
-                                <span className="text-xs text-amber-300 font-bold bg-amber-500/20 border border-amber-500/50 px-2 py-0.5 rounded-full">For Repair</span>
-                             ) : eq.damaged > 0 ? (
-                                <span className="text-xs text-red-300 font-bold bg-red-500/20 border border-red-500/50 px-2 py-0.5 rounded-full">Damaged</span>
-                             ) : eq.borrowed > 0 ? (
-                                <span className="text-xs text-blue-300 font-bold bg-blue-500/20 border border-blue-500/50 px-2 py-0.5 rounded-full">Borrowed</span>
+                             {reportAvail > 0 ? (
+                               <span className="text-xs text-yellow-300 font-bold bg-yellow-400/20 border border-yellow-400/50 px-2.5 py-1 rounded-full">Available</span>
+                             ) : (eq.inRepair || 0) > 0 ? (
+                                <span className="text-xs text-amber-300 font-bold bg-amber-500/20 border border-amber-500/50 px-2.5 py-1 rounded-full">For Repair</span>
+                             ) : (eq.damaged || 0) > 0 ? (
+                                <span className="text-xs text-red-300 font-bold bg-red-500/20 border border-red-500/50 px-2.5 py-1 rounded-full">Damaged</span>
+                             ) : (eq.borrowed || 0) > 0 ? (
+                                <span className="text-xs text-blue-300 font-bold bg-blue-500/20 border border-blue-500/50 px-2.5 py-1 rounded-full">Borrowed</span>
                              ) : (
-                                <span className="text-xs text-slate-300 font-bold bg-slate-800/80 border border-slate-700 px-2 py-0.5 rounded-full">Out of Stock</span>
+                                <span className="text-xs text-slate-300 font-bold bg-slate-800/80 border border-slate-700 px-2.5 py-1 rounded-full">Out of Stock</span>
                              )}
                            </td>
                          </tr>
-                       ))}
+                       );})}
                      </tbody>
                    </table>
                   </div>
@@ -1656,43 +1744,49 @@ export default function AdminDashboard() {
         const targetEq = equipment.find(e => e.id === conditionModal.equipmentId);
         if (!targetEq) return null;
 
+        const currentAvail = getEquipmentAvailable(targetEq);
+        const currentRegistered = targetEq.registeredTotal !== undefined
+          ? targetEq.registeredTotal
+          : Math.max(targetEq.total, (targetEq.damaged || 0) + (targetEq.inRepair || 0) + (targetEq.borrowed || 0));
+
+        const currentTotalUnits = computeTotalUnits(currentRegistered, targetEq.damaged || 0);
+
         const maxForAction = (act: EquipmentConditionAction): number => {
-          if (act === 'mark_damaged' || act === 'mark_repair') return targetEq.available;
-          if (act === 'move_damaged_to_repair' || act === 'restore_from_damaged') return targetEq.damaged;
-          if (act === 'restore_from_repair') return targetEq.inRepair;
+          if (act === 'mark_damaged' || act === 'mark_repair') return currentAvail;
+          if (act === 'move_damaged_to_repair' || act === 'restore_from_damaged') return targetEq.damaged || 0;
+          if (act === 'restore_from_repair') return targetEq.inRepair || 0;
           return 0;
         };
 
         const maxQty = maxForAction(conditionModal.action);
         const clampedQty = maxQty > 0 ? Math.min(Math.max(1, conditionModal.quantity), maxQty) : 0;
 
-        let nextAvail = targetEq.available;
-        let nextRepair = targetEq.inRepair;
-        let nextDamaged = targetEq.damaged;
+        let nextDamaged = targetEq.damaged || 0;
+        let nextRepair = targetEq.inRepair || 0;
 
         if (conditionModal.action === 'mark_damaged') {
-          nextAvail -= clampedQty;
           nextDamaged += clampedQty;
         } else if (conditionModal.action === 'mark_repair') {
-          nextAvail -= clampedQty;
           nextRepair += clampedQty;
         } else if (conditionModal.action === 'move_damaged_to_repair') {
           nextDamaged -= clampedQty;
           nextRepair += clampedQty;
         } else if (conditionModal.action === 'restore_from_repair') {
           nextRepair -= clampedQty;
-          nextAvail += clampedQty;
         } else if (conditionModal.action === 'restore_from_damaged') {
           nextDamaged -= clampedQty;
-          nextAvail += clampedQty;
         }
 
+        // When there is damage, it is subtracted from total units:
+        const nextTotalUnits = computeTotalUnits(currentRegistered, nextDamaged);
+        const nextAvail = Math.max(0, nextTotalUnits - (targetEq.borrowed || 0) - nextRepair);
+
         const actionOptions: { action: EquipmentConditionAction; label: string; sub: string; max: number; tone: string }[] = [
-          { action: 'mark_damaged', label: 'Mark Damaged', sub: 'Available → Damaged', max: targetEq.available, tone: 'red' },
-          { action: 'mark_repair', label: 'Under Repair', sub: 'Available → In Repair', max: targetEq.available, tone: 'amber' },
-          { action: 'move_damaged_to_repair', label: 'Send Damaged to Repair', sub: 'Damaged → In Repair', max: targetEq.damaged, tone: 'amber' },
-          { action: 'restore_from_repair', label: 'Mark Repaired', sub: 'In Repair → Available', max: targetEq.inRepair, tone: 'emerald' },
-          { action: 'restore_from_damaged', label: 'Restore Damaged', sub: 'Damaged → Available', max: targetEq.damaged, tone: 'emerald' }
+          { action: 'mark_damaged', label: 'Mark Damaged', sub: 'Total & Avail −1 → Damaged +1', max: currentAvail, tone: 'red' },
+          { action: 'mark_repair', label: 'Under Repair', sub: 'Available → In Repair', max: currentAvail, tone: 'amber' },
+          { action: 'move_damaged_to_repair', label: 'Send Damaged to Repair', sub: 'Damaged → In Repair', max: targetEq.damaged || 0, tone: 'amber' },
+          { action: 'restore_from_repair', label: 'Mark Repaired', sub: 'In Repair → Available', max: targetEq.inRepair || 0, tone: 'emerald' },
+          { action: 'restore_from_damaged', label: 'Restore Damaged', sub: 'Damaged → Total & Avail +1', max: targetEq.damaged || 0, tone: 'emerald' }
         ];
 
         return (
@@ -1802,33 +1896,46 @@ export default function AdminDashboard() {
                 <div className="p-3.5 rounded-xl bg-[#07172f] border border-blue-500/40 space-y-2">
                   <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wide text-slate-300">
                     <span>Stock Accounting Preview</span>
-                    <span className="text-emerald-300">Total Units Unchanged</span>
+                    <span className={conditionModal.action === 'mark_damaged' ? 'text-yellow-400 font-bold' : conditionModal.action === 'restore_from_damaged' ? 'text-emerald-300 font-bold' : 'text-slate-300'}>
+                      {conditionModal.action === 'mark_damaged'
+                        ? `Damaged (${clampedQty}) subtracted from Total Units`
+                        : conditionModal.action === 'restore_from_damaged'
+                          ? `Restored (${clampedQty}) added back to Total Units`
+                          : 'Damage Subtraction Enforced'}
+                    </span>
                   </div>
                   <div className="grid grid-cols-4 gap-2 text-center pt-1">
                     <div className="p-2 rounded-lg bg-[#0a1c38] border border-blue-700/40">
-                      <div className="text-[10px] text-slate-400 font-bold uppercase">Total</div>
-                      <div className="text-sm font-extrabold text-white mt-0.5">{targetEq.total}</div>
-                      <div className="text-[9px] text-emerald-400 font-semibold">Unchanged</div>
+                      <div className="text-[10px] text-slate-400 font-bold uppercase">Total Units</div>
+                      <div className="text-sm font-extrabold text-white mt-0.5">
+                        {currentTotalUnits} → {nextTotalUnits}
+                      </div>
+                      <div className={`text-[9px] font-semibold ${nextTotalUnits < currentTotalUnits ? 'text-red-400' : nextTotalUnits > currentTotalUnits ? 'text-emerald-400' : 'text-slate-400'}`}>
+                        {nextTotalUnits < currentTotalUnits ? `-${clampedQty} Damaged` : nextTotalUnits > currentTotalUnits ? `+${clampedQty} Restored` : 'Unchanged'}
+                      </div>
                     </div>
                     <div className="p-2 rounded-lg bg-[#0a1c38] border border-blue-700/40">
                       <div className="text-[10px] text-slate-400 font-bold uppercase">Available</div>
                       <div className="text-sm font-extrabold text-yellow-400 mt-0.5">
-                        {targetEq.available} → {nextAvail}
+                        {currentAvail} → {nextAvail}
                       </div>
                     </div>
                     <div className="p-2 rounded-lg bg-[#0a1c38] border border-blue-700/40">
                       <div className="text-[10px] text-slate-400 font-bold uppercase">In Repair</div>
                       <div className="text-sm font-extrabold text-amber-400 mt-0.5">
-                        {targetEq.inRepair} → {nextRepair}
+                        {targetEq.inRepair || 0} → {nextRepair}
                       </div>
                     </div>
                     <div className="p-2 rounded-lg bg-[#0a1c38] border border-blue-700/40">
                       <div className="text-[10px] text-slate-400 font-bold uppercase">Damaged</div>
                       <div className="text-sm font-extrabold text-red-400 mt-0.5">
-                        {targetEq.damaged} → {nextDamaged}
+                        {targetEq.damaged || 0} → {nextDamaged}
                       </div>
                     </div>
                   </div>
+                  <p className="text-[11px] text-slate-400 text-center italic">
+                    Rule: Damage is subtracted from Total Units ({nextTotalUnits} = Base {currentRegistered} − Damaged {nextDamaged}). Available ({nextAvail}) = Total Units − (In Repair {nextRepair} + Borrowed {targetEq.borrowed || 0}).
+                  </p>
                 </div>
 
                 {/* Modal Actions */}
@@ -1854,6 +1961,210 @@ export default function AdminDashboard() {
                   </button>
                 </div>
               </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Edit Equipment Modal */}
+      {editingEquipment && (() => {
+        const safeDamaged = Math.max(0, Math.floor(editEqDamaged || 0));
+        const safeInRepair = Math.max(0, Math.floor(editEqInRepair || 0));
+        const safeRegistered = editingEquipment.registeredTotal !== undefined
+          ? editingEquipment.registeredTotal
+          : Math.max(0, (editingEquipment.total || 0) + (editingEquipment.damaged || 0));
+        const safeBorrowed = editingEquipment.borrowed || 0;
+
+        // When there is damage, it is subtracted from the total units:
+        const computedTotalUnits = computeTotalUnits(safeRegistered, safeDamaged);
+        const computedAvail = Math.max(0, computedTotalUnits - safeInRepair - safeBorrowed);
+        const isStockOverlimit = safeDamaged + safeInRepair + safeBorrowed > safeRegistered;
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs">
+            <div className="bg-[#0e264c] border-2 border-yellow-400 rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden text-slate-200">
+              <div className="bg-[#07152b] px-6 py-4 border-b-2 border-yellow-400 flex justify-between items-center">
+                <div>
+                  <span className="text-[11px] font-bold text-yellow-400 uppercase tracking-wider">Equipment Management</span>
+                  <h3 className="text-lg font-bold text-white leading-tight mt-0.5">Edit Equipment Record</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditingEquipment(null)}
+                  className="text-slate-300 hover:text-white p-1.5 rounded-lg hover:bg-blue-800/40 transition cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <form onSubmit={handleSaveEditEquipment} className="p-6 space-y-4 max-h-[80vh] overflow-y-auto scrollbar-thin">
+                {editEqError && (
+                  <div className="p-3 rounded-lg bg-red-950/80 border border-red-500 text-red-200 text-xs font-bold flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
+                    <span>{editEqError}</span>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-300 uppercase tracking-wide mb-1.5">
+                      Equipment Code / ID <span className="text-yellow-400">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={editEqCode}
+                      onChange={e => setEditEqCode(e.target.value.toUpperCase())}
+                      placeholder="e.g. BB-001 or EQ-0001"
+                      className="w-full bg-[#07172f] border border-blue-500/40 rounded-lg px-3 py-2 text-sm text-yellow-300 font-mono font-bold focus:outline-none focus:border-yellow-400"
+                      required
+                    />
+                    <p className="text-[10px] text-slate-400 mt-1">Unique identifier across inventory</p>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-300 uppercase tracking-wide mb-1.5">
+                      Equipment Name <span className="text-yellow-400">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={editEqName}
+                      onChange={e => setEditEqName(e.target.value)}
+                      placeholder="e.g. Molten Basketball GG7X"
+                      className="w-full bg-[#07172f] border border-blue-500/40 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-yellow-400"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-300 uppercase tracking-wide mb-1.5">
+                      Sports Category
+                    </label>
+                    <input
+                      type="text"
+                      value={editEqCat}
+                      onChange={e => setEditEqCat(e.target.value)}
+                      placeholder="Category"
+                      className="w-full bg-[#07172f] border border-blue-500/40 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-yellow-400"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-300 uppercase tracking-wide mb-1.5">
+                      Storage Location
+                    </label>
+                    <input
+                      type="text"
+                      value={editEqLocation}
+                      onChange={e => setEditEqLocation(e.target.value)}
+                      placeholder="e.g. Gym Cabinet A-1"
+                      className="w-full bg-[#07172f] border border-blue-500/40 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-yellow-400"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-300 uppercase tracking-wide mb-1.5">
+                    Description / Specifications
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={editEqDescription}
+                    onChange={e => setEditEqDescription(e.target.value)}
+                    placeholder="Enter details, brand, size, or accessories..."
+                    className="w-full bg-[#07172f] border border-blue-500/40 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-yellow-400 resize-none"
+                  />
+                </div>
+
+                {/* Stock Accounting Section */}
+                <div className="p-4 rounded-xl bg-[#07172f] border border-blue-500/40 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase tracking-wider text-yellow-400">Stock Condition &amp; Damage Accounting</span>
+                    <span className="text-[11px] font-semibold text-emerald-300">Registered Base Stock: {safeRegistered}</span>
+                  </div>
+
+                  <p className="text-[11px] text-slate-300">
+                    When units are marked as damaged, they are subtracted from Total Units. Available Units is then computed from remaining Total Units minus borrowed and repair units.
+                  </p>
+
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-[11px] font-bold text-amber-300 uppercase mb-1">
+                        Under Repair Quantity
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={safeRegistered}
+                        value={editEqInRepair}
+                        onChange={e => setEditEqInRepair(Math.max(0, parseInt(e.target.value) || 0))}
+                        className="w-full bg-[#0a1c38] border border-amber-500/50 rounded-lg px-3 py-2 text-sm text-amber-300 font-bold focus:outline-none focus:border-amber-400"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-red-300 uppercase mb-1">
+                        Damaged Quantity (Subtracted from Total)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={safeRegistered}
+                        value={editEqDamaged}
+                        onChange={e => setEditEqDamaged(Math.max(0, parseInt(e.target.value) || 0))}
+                        className="w-full bg-[#0a1c38] border border-red-500/50 rounded-lg px-3 py-2 text-sm text-red-300 font-bold focus:outline-none focus:border-red-400"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Formula Preview Box */}
+                  <div className="grid grid-cols-4 gap-2 text-center pt-2">
+                    <div className="p-2 rounded-lg bg-[#0a1c38] border border-blue-700/50">
+                      <div className="text-[10px] text-slate-400 font-bold uppercase">Base Stock</div>
+                      <div className="text-base font-extrabold text-white">{safeRegistered}</div>
+                    </div>
+                    <div className="p-2 rounded-lg bg-[#0a1c38] border border-red-700/50">
+                      <div className="text-[10px] text-red-300 font-bold uppercase">Damaged</div>
+                      <div className="text-base font-extrabold text-red-400">-{safeDamaged}</div>
+                    </div>
+                    <div className="p-2 rounded-lg bg-[#0a1c38] border border-yellow-400/60">
+                      <div className="text-[10px] text-yellow-400 font-bold uppercase">Total Units</div>
+                      <div className="text-base font-extrabold text-yellow-300">{computedTotalUnits}</div>
+                    </div>
+                    <div className={`p-2 rounded-lg border ${isStockOverlimit ? 'bg-red-950/80 border-red-500' : 'bg-[#0a1c38] border-emerald-400/60'}`}>
+                      <div className="text-[10px] text-emerald-400 font-bold uppercase">Available Units</div>
+                      <div className={`text-base font-extrabold ${isStockOverlimit ? 'text-red-300' : 'text-emerald-300'}`}>
+                        {computedAvail}
+                      </div>
+                    </div>
+                  </div>
+
+                  {isStockOverlimit && (
+                    <p className="text-xs text-red-400 font-semibold mt-1">
+                      ⚠️ Damaged ({safeDamaged}) + Repair ({safeInRepair}) + Borrowed ({safeBorrowed}) cannot exceed Registered Base ({safeRegistered}).
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-end gap-3 pt-3 border-t border-blue-700/40">
+                  <button
+                    type="button"
+                    onClick={() => setEditingEquipment(null)}
+                    className="px-4 py-2 rounded-lg text-xs font-bold text-slate-300 hover:bg-blue-800/40 border border-blue-500/40 transition cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isStockOverlimit}
+                    className="px-5 py-2 rounded-lg text-xs font-bold bg-yellow-400 hover:bg-yellow-300 text-blue-950 shadow-md transition disabled:opacity-40 cursor-pointer flex items-center gap-1.5"
+                  >
+                    <Check className="w-4 h-4" />
+                    <span>Save Equipment</span>
+                  </button>
+                </div>
+              </form>
             </div>
           </div>
         );
@@ -1925,8 +2236,9 @@ function ActiveLogsOverlay({ type, onClose, equipment, requests, users }: any) {
   if (type === 'total') {
     title = 'Active Logs: Total Units';
     data = equipment.map((e: any) => {
+      const avail = getEquipmentAvailable(e);
       let status = 'Available';
-      if (e.available === 0) {
+      if (avail === 0) {
         if (e.damaged > 0) status = 'Damaged';
         else if (e.inRepair > 0) status = 'In Repair';
         else if (e.borrowed > 0) status = 'Borrowed Out';
@@ -1934,11 +2246,12 @@ function ActiveLogsOverlay({ type, onClose, equipment, requests, users }: any) {
       } else if (e.damaged > 0 || e.inRepair > 0) {
         status = 'Partial Available';
       }
-      return { col1: e.name, col2: e.category, col3: `${e.total} Units`, col4: status, isAvailable: e.available > 0 };
+      const itemTotal = getEquipmentTotal(e);
+      return { col1: e.name, col2: e.category, col3: `${itemTotal} Units`, col4: status, isAvailable: avail > 0 };
     });
   } else if (type === 'available') {
     title = 'Active Logs: Available';
-    data = equipment.filter((e: any) => e.available > 0).map((e: any) => ({ col1: e.name, col2: e.category, col3: `${e.available} Units`, col4: 'Available', isAvailable: true }));
+    data = equipment.filter((e: any) => getEquipmentAvailable(e) > 0).map((e: any) => ({ col1: e.name, col2: e.category, col3: `${getEquipmentAvailable(e)} Units`, col4: 'Available', isAvailable: true }));
   } else if (type === 'borrowed') {
     title = 'Active Logs: Borrowed';
     columns = ['BORROWER NAME', 'EQUIPMENT LOGGED OUT', 'REQUESTED TERM FRAME', 'STATUS STATE'];

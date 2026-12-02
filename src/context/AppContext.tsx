@@ -1,5 +1,17 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, ReactNode } from 'react';
-import { AppState, User, Equipment, BorrowRequest, RequestStatus, ArrivalRecord, EquipmentConditionAction } from '../types';
+import { 
+  AppState, 
+  User, 
+  Equipment, 
+  BorrowRequest, 
+  RequestStatus, 
+  ArrivalRecord, 
+  EquipmentConditionAction, 
+  computeAvailableUnits, 
+  computeTotalUnits, 
+  getEquipmentAvailable, 
+  getEquipmentTotal 
+} from '../types';
 import { DEFAULT_SPORT_CATEGORIES } from '../data/categoryData';
 import { db } from '../firebase';
 import { 
@@ -297,6 +309,27 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
             const prefix = eqData.category ? eqData.category.substring(0, 3).toUpperCase() : 'EQ';
             eqData.equipmentCode = `${prefix}-${eqData.id.slice(-4).toUpperCase() || '001'}`;
           }
+          // Stock calculation: When there is damage, it is subtracted from total units:
+          // Total Units = Registered Total - Damaged Quantity
+          // Available Units = Total Units - (In Repair Quantity + Borrowed Quantity)
+          const safeDamaged = Math.max(0, eqData.damaged || 0);
+          const safeInRepair = Math.max(0, eqData.inRepair || 0);
+          const safeBorrowed = Math.max(0, eqData.borrowed || 0);
+
+          // If registeredTotal is not yet stored, derive it:
+          const safeRegisteredTotal = eqData.registeredTotal !== undefined
+            ? Math.max(0, eqData.registeredTotal)
+            : Math.max(eqData.total || 0, safeDamaged + safeInRepair + safeBorrowed);
+
+          const safeTotalUnits = computeTotalUnits(safeRegisteredTotal, safeDamaged);
+          const safeAvailable = Math.max(0, safeTotalUnits - safeInRepair - safeBorrowed);
+
+          eqData.registeredTotal = safeRegisteredTotal;
+          eqData.total = safeTotalUnits;
+          eqData.damaged = safeDamaged;
+          eqData.inRepair = safeInRepair;
+          eqData.borrowed = safeBorrowed;
+          eqData.available = safeAvailable;
           loadedEquipment.push(eqData);
         });
         setEquipment(loadedEquipment);
@@ -413,13 +446,17 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     );
 
     if (existing) {
-      // Merge / Restock into existing item:
-      // Increases Total and Available (or InRepair / Damaged based on arrival condition),
-      // and appends new individual Equipment IDs / codes.
-      const updatedTotal = existing.total + newEq.total;
-      const updatedAvailable = existing.available + newEq.available;
-      const updatedInRepair = existing.inRepair + newEq.inRepair;
-      const updatedDamaged = existing.damaged + newEq.damaged;
+      const priorRegistered = existing.registeredTotal !== undefined
+        ? existing.registeredTotal
+        : Math.max(0, (existing.total || 0) + (existing.damaged || 0));
+      const updatedRegisteredTotal = priorRegistered + Math.max(0, newEq.total || 0);
+      const updatedInRepair = Math.max(0, (existing.inRepair || 0) + (newEq.inRepair || 0));
+      const updatedDamaged = Math.max(0, (existing.damaged || 0) + (newEq.damaged || 0));
+      const updatedBorrowed = Math.max(0, existing.borrowed || 0);
+
+      // When there is damage, it is subtracted from total units:
+      const updatedTotal = computeTotalUnits(updatedRegisteredTotal, updatedDamaged);
+      const updatedAvailable = Math.max(0, updatedTotal - updatedBorrowed - updatedInRepair);
 
       const priorCodes = existing.equipmentCodes && existing.equipmentCodes.length > 0
         ? existing.equipmentCodes
@@ -442,10 +479,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
       const lastChecked = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
       const mergedUpdates: Partial<Equipment> = stripUndefined({
+        registeredTotal: updatedRegisteredTotal,
         total: updatedTotal,
         available: updatedAvailable,
         inRepair: updatedInRepair,
         damaged: updatedDamaged,
+        borrowed: updatedBorrowed,
         equipmentCodes: mergedCodes,
         location: newEq.location?.trim() || existing.location,
         description: newEq.description?.trim() || existing.description,
@@ -461,8 +500,20 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       }
       return { merged: true, equipmentId: existing.id };
     } else {
+      const safeRegistered = Math.max(0, newEq.registeredTotal ?? newEq.total ?? 0);
+      const safeInRepair = Math.max(0, newEq.inRepair || 0);
+      const safeDamaged = Math.max(0, newEq.damaged || 0);
+      const safeBorrowed = 0;
+      const safeTotal = computeTotalUnits(safeRegistered, safeDamaged);
+      const safeAvailable = Math.max(0, safeTotal - safeInRepair - safeBorrowed);
       const cleanNewEq = stripUndefined({
         ...newEq,
+        registeredTotal: safeRegistered,
+        total: safeTotal,
+        available: safeAvailable,
+        inRepair: safeInRepair,
+        damaged: safeDamaged,
+        borrowed: safeBorrowed,
         name: newEq.name.trim(),
         category: newEq.category.trim(),
         equipmentCodes: newEq.equipmentCodes && newEq.equipmentCodes.length > 0
@@ -482,6 +533,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const updateEquipment = async (equipmentId: string, updates: Partial<Equipment>) => {
+    const eq = equipment.find(e => e.id === equipmentId);
+    if (!eq) return;
+
     if (updates.equipmentCode) {
       const duplicateCode = equipment.find(
         e => e.equipmentCode && e.equipmentCode.toLowerCase() === updates.equipmentCode!.toLowerCase() && e.id !== equipmentId
@@ -490,10 +544,37 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         console.warn(`Equipment Code "${updates.equipmentCode}" already exists.`);
       }
     }
-    const cleanUpdates = stripUndefined(updates);
-    setEquipment(prev => prev.map(e => e.id === equipmentId ? { ...e, ...cleanUpdates } : e));
+
+    const targetDamaged = updates.damaged !== undefined ? Math.max(0, updates.damaged) : (eq.damaged || 0);
+    const targetInRepair = updates.inRepair !== undefined ? Math.max(0, updates.inRepair) : (eq.inRepair || 0);
+    const targetBorrowed = updates.borrowed !== undefined ? Math.max(0, updates.borrowed) : (eq.borrowed || 0);
+
+    const targetRegisteredTotal = updates.registeredTotal !== undefined
+      ? Math.max(0, updates.registeredTotal)
+      : updates.total !== undefined
+        ? Math.max(0, updates.total + targetDamaged)
+        : eq.registeredTotal !== undefined
+          ? eq.registeredTotal
+          : Math.max(0, (eq.total || 0) + targetDamaged);
+
+    // When there is damage, it will be subtracted from the total units:
+    const targetTotal = computeTotalUnits(targetRegisteredTotal, targetDamaged);
+    const targetAvailable = Math.max(0, targetTotal - targetBorrowed - targetInRepair);
+
+    const mergedUpdates: Partial<Equipment> = stripUndefined({
+      ...updates,
+      registeredTotal: targetRegisteredTotal,
+      total: targetTotal,
+      damaged: targetDamaged,
+      inRepair: targetInRepair,
+      borrowed: targetBorrowed,
+      available: targetAvailable,
+      lastChecked: updates.lastChecked || new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+    });
+
+    setEquipment(prev => prev.map(e => e.id === equipmentId ? { ...e, ...mergedUpdates } : e));
     try {
-      await updateDoc(doc(db, 'equipment', equipmentId), cleanUpdates);
+      await updateDoc(doc(db, 'equipment', equipmentId), mergedUpdates);
     } catch (err) {
       console.error('Failed to update equipment in Firestore:', err);
     }
@@ -501,9 +582,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   /**
    * Stock Condition Accounting Rule:
-   * Marking units as Damaged or Under Repair deducts from Available Units
-   * (and increments Damaged / In Repair counters) while keeping Total Units unchanged.
-   * Restoring/repairing units moves them back to Available Units while keeping Total Units unchanged.
+   * When there is damage, it is subtracted from the total units.
+   * Total Units = Registered Total - Damaged Quantity.
+   * Available Units = Total Units - (Under Repair Quantity + Borrowed Quantity).
+   * Marking units as Damaged increments Damaged count and subtracts from Total Units & Available Units.
+   * Restoring damaged units decrements Damaged count and restores Total Units & Available Units.
    */
   const updateEquipmentCondition = async (
     equipmentId: string,
@@ -516,43 +599,54 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const requestedQty = Math.max(0, Math.floor(quantity));
     if (requestedQty === 0) return;
 
-    let nextAvailable = eq.available;
-    let nextInRepair = eq.inRepair;
-    let nextDamaged = eq.damaged;
+    const currentDamaged = Math.max(0, eq.damaged || 0);
+    const currentInRepair = Math.max(0, eq.inRepair || 0);
+    const currentBorrowed = Math.max(0, eq.borrowed || 0);
+
+    const currentRegisteredTotal = eq.registeredTotal !== undefined
+      ? Math.max(0, eq.registeredTotal)
+      : Math.max(0, (eq.total || 0) + currentDamaged);
+
+    const currentTotalUnits = computeTotalUnits(currentRegisteredTotal, currentDamaged);
+    const currentAvailable = Math.max(0, currentTotalUnits - currentBorrowed - currentInRepair);
+
+    let nextDamaged = currentDamaged;
+    let nextInRepair = currentInRepair;
 
     if (action === 'mark_damaged') {
-      const qty = Math.min(requestedQty, eq.available);
+      const qty = Math.min(requestedQty, currentAvailable);
       if (qty <= 0) return;
-      nextAvailable = eq.available - qty;
-      nextDamaged = eq.damaged + qty;
+      nextDamaged += qty;
     } else if (action === 'mark_repair') {
-      const qty = Math.min(requestedQty, eq.available);
+      const qty = Math.min(requestedQty, currentAvailable);
       if (qty <= 0) return;
-      nextAvailable = eq.available - qty;
-      nextInRepair = eq.inRepair + qty;
+      nextInRepair += qty;
     } else if (action === 'move_damaged_to_repair') {
-      const qty = Math.min(requestedQty, eq.damaged);
+      const qty = Math.min(requestedQty, currentDamaged);
       if (qty <= 0) return;
-      nextDamaged = eq.damaged - qty;
-      nextInRepair = eq.inRepair + qty;
+      nextDamaged -= qty;
+      nextInRepair += qty;
     } else if (action === 'restore_from_repair') {
-      const qty = Math.min(requestedQty, eq.inRepair);
+      const qty = Math.min(requestedQty, currentInRepair);
       if (qty <= 0) return;
-      nextInRepair = eq.inRepair - qty;
-      nextAvailable = eq.available + qty;
+      nextInRepair -= qty;
     } else if (action === 'restore_from_damaged') {
-      const qty = Math.min(requestedQty, eq.damaged);
+      const qty = Math.min(requestedQty, currentDamaged);
       if (qty <= 0) return;
-      nextDamaged = eq.damaged - qty;
-      nextAvailable = eq.available + qty;
+      nextDamaged -= qty;
     }
 
-    // Total units intentionally stays unchanged so overall campus assets remain accounted for
+    // When there is damage, it is subtracted from the total units:
+    const nextTotalUnits = computeTotalUnits(currentRegisteredTotal, nextDamaged);
+    const nextAvailable = Math.max(0, nextTotalUnits - currentBorrowed - nextInRepair);
+
     const updates: Partial<Equipment> = {
-      total: eq.total,
+      registeredTotal: currentRegisteredTotal,
+      total: nextTotalUnits, // Damaged subtracted from total units!
       available: nextAvailable,
       inRepair: nextInRepair,
       damaged: nextDamaged,
+      borrowed: currentBorrowed,
       lastChecked: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
     };
 
@@ -600,8 +694,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           const targetEq = equipment.find(e => e.id === item.equipmentId);
           if (targetEq) {
             if (status === 'approved') {
-              const newAvail = Math.max(0, targetEq.available - item.quantity);
-              const newBorrowed = targetEq.borrowed + item.quantity;
+              const newBorrowed = (targetEq.borrowed || 0) + item.quantity;
+              const currentTotal = getEquipmentTotal(targetEq);
+              const newAvail = Math.max(0, currentTotal - (targetEq.inRepair || 0) - newBorrowed);
               setEquipment(prev => prev.map(e => e.id === targetEq.id ? { ...e, available: newAvail, borrowed: newBorrowed } : e));
               await updateDoc(doc(db, 'equipment', targetEq.id), {
                 available: newAvail,
@@ -610,11 +705,29 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
             } else if (status === 'returned') {
               const effectiveCondition = returnCondition || req.returnCondition;
               const isDamaged = effectiveCondition === 'Damaged';
-              const newAvail = isDamaged ? targetEq.available : Math.min(targetEq.total - (targetEq.inRepair || 0) - (targetEq.damaged || 0), targetEq.available + item.quantity);
-              const newDamaged = isDamaged ? targetEq.damaged + item.quantity : targetEq.damaged;
-              const newBorrowed = Math.max(0, targetEq.borrowed - item.quantity);
-              setEquipment(prev => prev.map(e => e.id === targetEq.id ? { ...e, available: newAvail, borrowed: newBorrowed, damaged: newDamaged } : e));
+              const newBorrowed = Math.max(0, (targetEq.borrowed || 0) - item.quantity);
+              const newDamaged = isDamaged ? (targetEq.damaged || 0) + item.quantity : (targetEq.damaged || 0);
+
+              const currentRegistered = targetEq.registeredTotal !== undefined
+                ? Math.max(0, targetEq.registeredTotal)
+                : Math.max(0, (targetEq.total || 0) + (targetEq.damaged || 0));
+
+              // When there is damage, it is subtracted from the total units:
+              const newTotal = computeTotalUnits(currentRegistered, newDamaged);
+              const newAvail = Math.max(0, newTotal - (targetEq.inRepair || 0) - newBorrowed);
+
+              setEquipment(prev => prev.map(e => e.id === targetEq.id ? {
+                ...e,
+                registeredTotal: currentRegistered,
+                total: newTotal,
+                available: newAvail,
+                borrowed: newBorrowed,
+                damaged: newDamaged
+              } : e));
+
               await updateDoc(doc(db, 'equipment', targetEq.id), {
+                registeredTotal: currentRegistered,
+                total: newTotal,
                 available: newAvail,
                 borrowed: newBorrowed,
                 damaged: newDamaged
@@ -663,8 +776,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       for (const item of items) {
         const eq = equipment.find(e => e.id === item.equipmentId);
         if (eq) {
-          const newBorrowed = Math.max(0, eq.borrowed - item.quantity);
-          const newAvail = Math.min(eq.total - (eq.inRepair || 0) - (eq.damaged || 0), eq.available + item.quantity);
+          const newBorrowed = Math.max(0, (eq.borrowed || 0) - item.quantity);
+          const newAvail = computeAvailableUnits(eq.total, eq.damaged, eq.inRepair, newBorrowed);
           setEquipment(prev => prev.map(e => e.id === eq.id ? { ...e, borrowed: newBorrowed, available: newAvail } : e));
           try {
             await updateDoc(doc(db, 'equipment', eq.id), {

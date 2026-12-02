@@ -3,6 +3,7 @@ import { useAppContext } from '../context/AppContext';
 import { Box, Check, RefreshCw, Wrench, XCircle, Trophy, UserCircle, Search, Layers, X, Sun, Moon } from 'lucide-react';
 import { getCategoryMeta } from '../data/categoryData';
 import { CategoryIcon } from './CategoryIcon';
+import { getEquipmentAvailable, getEquipmentTotal } from '../types';
 
 export default function PublicDashboard() {
   const { equipment, setView, requests, users, theme, toggleTheme } = useAppContext();
@@ -33,11 +34,11 @@ export default function PublicDashboard() {
     });
   }, [equipment, selectedCategory, searchQuery]);
 
-  const totalUnits = filteredEquipment.reduce((acc, eq) => acc + eq.total, 0);
-  const availableUnits = filteredEquipment.reduce((acc, eq) => acc + eq.available, 0);
-  const borrowedUnits = filteredEquipment.reduce((acc, eq) => acc + eq.borrowed, 0);
-  const forRepairUnits = filteredEquipment.reduce((acc, eq) => acc + eq.inRepair, 0);
-  const damagedUnits = filteredEquipment.reduce((acc, eq) => acc + eq.damaged, 0);
+  const totalUnits = filteredEquipment.reduce((acc, eq) => acc + getEquipmentTotal(eq), 0);
+  const availableUnits = filteredEquipment.reduce((acc, eq) => acc + getEquipmentAvailable(eq), 0);
+  const borrowedUnits = filteredEquipment.reduce((acc, eq) => acc + (eq.borrowed || 0), 0);
+  const forRepairUnits = filteredEquipment.reduce((acc, eq) => acc + (eq.inRepair || 0), 0);
+  const damagedUnits = filteredEquipment.reduce((acc, eq) => acc + (eq.damaged || 0), 0);
 
   const sportsTracksCount = distinctCategories.length;
 
@@ -213,10 +214,19 @@ export default function PublicDashboard() {
                 </tr>
               ) : (
                 filteredEquipment.map((eq) => {
+                  const eqAvail = getEquipmentAvailable(eq);
+                  const eqTotal = getEquipmentTotal(eq);
                   return (
                     <tr key={eq.id} className={`transition ${isLight ? 'hover:bg-slate-50' : 'hover:bg-blue-800/30'}`}>
                       <td className="px-6 py-4 font-medium">
-                        <span className={`font-bold text-base ${isLight ? 'text-[#0a1c38]' : 'text-white'}`}>{eq.name}</span>
+                        <div className="flex items-center gap-2">
+                          {eq.equipmentCode && (
+                            <span className={`text-[11px] font-mono font-bold px-2 py-0.5 rounded border ${isLight ? 'bg-blue-100 text-blue-900 border-blue-300' : 'bg-yellow-400/20 text-yellow-300 border-yellow-400/40'}`}>
+                              {eq.equipmentCode}
+                            </span>
+                          )}
+                          <span className={`font-bold text-base ${isLight ? 'text-[#0a1c38]' : 'text-white'}`}>{eq.name}</span>
+                        </div>
                         {eq.description && (
                           <div className={`text-xs mt-1.5 leading-snug max-w-xs ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
                             <span className={`font-semibold ${isLight ? 'text-slate-700' : 'text-slate-400'}`}>Details: </span>
@@ -236,19 +246,19 @@ export default function PublicDashboard() {
                           <span>{eq.category}</span>
                         </span>
                       </td>
-                      <td className={`px-6 py-4 text-center font-bold text-base ${isLight ? 'text-[#0a1c38]' : 'text-white'}`}>{eq.total}</td>
-                      <td className="px-6 py-4 text-center text-yellow-600 font-extrabold text-base">{eq.available}</td>
-                      <td className={`px-6 py-4 text-center font-semibold ${isLight ? 'text-blue-900' : 'text-blue-200'}`}>{eq.borrowed}</td>
-                      <td className="px-6 py-4 text-center text-amber-600 font-semibold">{eq.inRepair}</td>
-                      <td className="px-6 py-4 text-center text-red-600 font-semibold">{eq.damaged}</td>
+                      <td className={`px-6 py-4 text-center font-bold text-base ${isLight ? 'text-[#0a1c38]' : 'text-white'}`}>{eqTotal}</td>
+                      <td className="px-6 py-4 text-center text-yellow-600 font-extrabold text-base">{eqAvail}</td>
+                      <td className={`px-6 py-4 text-center font-semibold ${isLight ? 'text-blue-900' : 'text-blue-200'}`}>{eq.borrowed || 0}</td>
+                      <td className="px-6 py-4 text-center text-amber-600 font-semibold">{eq.inRepair || 0}</td>
+                      <td className="px-6 py-4 text-center text-red-600 font-semibold">{eq.damaged || 0}</td>
                       <td className="px-6 py-4 text-center">
-                        {eq.available > 0 ? (
+                        {eqAvail > 0 ? (
                           <span className={`text-xs font-bold px-3 py-1.5 rounded-full shadow-xs border ${isLight ? 'text-emerald-900 bg-emerald-50 border-emerald-200' : 'text-yellow-300 bg-yellow-400/20 border-yellow-400/50'}`}>Available</span>
-                        ) : eq.damaged > 0 ? (
+                        ) : (eq.damaged || 0) > 0 ? (
                           <span className="text-xs font-bold text-red-700 bg-red-50 border border-red-200 px-3 py-1.5 rounded-full shadow-xs">Damaged</span>
-                        ) : eq.inRepair > 0 ? (
+                        ) : (eq.inRepair || 0) > 0 ? (
                           <span className="text-xs font-bold text-amber-700 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-full shadow-xs">In Repair</span>
-                        ) : eq.borrowed > 0 ? (
+                        ) : (eq.borrowed || 0) > 0 ? (
                           <span className="text-xs font-bold text-blue-700 bg-blue-50 border border-blue-200 px-3 py-1.5 rounded-full shadow-xs">Borrowed</span>
                         ) : (
                           <span className={`text-xs font-bold px-3 py-1.5 rounded-full shadow-xs border ${isLight ? 'text-slate-700 bg-slate-100 border-slate-200' : 'text-slate-300 bg-slate-800/80 border-slate-700'}`}>Out of Stock</span>
@@ -299,8 +309,9 @@ function ActiveLogsOverlay({ type, onClose, equipment, requests, users, isLight 
   if (type === 'total') {
     title = 'Active Logs: Total Units';
     data = equipment.map((e: any) => {
+      const avail = getEquipmentAvailable(e);
       let status = 'Available';
-      if (e.available === 0) {
+      if (avail === 0) {
         if (e.damaged > 0) status = 'Damaged';
         else if (e.inRepair > 0) status = 'In Repair';
         else if (e.borrowed > 0) status = 'Borrowed Out';
@@ -308,11 +319,12 @@ function ActiveLogsOverlay({ type, onClose, equipment, requests, users, isLight 
       } else if (e.damaged > 0 || e.inRepair > 0) {
         status = 'Partial Available';
       }
-      return { col1: e.name, col2: e.category, col3: `${e.total} Units`, col4: status, isAvailable: e.available > 0 };
+      const itemTotal = getEquipmentTotal(e);
+      return { col1: e.name, col2: e.category, col3: `${itemTotal} Units`, col4: status, isAvailable: avail > 0 };
     });
   } else if (type === 'available') {
     title = 'Active Logs: Available';
-    data = equipment.filter((e: any) => e.available > 0).map((e: any) => ({ col1: e.name, col2: e.category, col3: `${e.available} Units`, col4: 'Available', isAvailable: true }));
+    data = equipment.filter((e: any) => getEquipmentAvailable(e) > 0).map((e: any) => ({ col1: e.name, col2: e.category, col3: `${getEquipmentAvailable(e)} Units`, col4: 'Available', isAvailable: true }));
   } else if (type === 'borrowed') {
     title = 'Active Logs: Borrowed';
     columns = ['BORROWER NAME', 'EQUIPMENT LOGGED OUT', 'REQUESTED TERM FRAME', 'STATUS STATE'];

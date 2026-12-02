@@ -23,7 +23,7 @@ import {
   Sun,
   Moon
 } from 'lucide-react';
-import { BorrowRequest, Equipment } from '../types';
+import { BorrowRequest, Equipment, computeAvailableUnits, getEquipmentAvailable, getEquipmentTotal } from '../types';
 import { getCategoryMeta } from '../data/categoryData';
 import { CategoryIcon } from './CategoryIcon';
 
@@ -59,16 +59,16 @@ export default function BorrowerDashboard() {
 
   const userRequests = requests.filter(r => r.userId === currentUser.id);
 
-  // Stats calculation
-  const totalUnits = equipment.reduce((sum, eq) => sum + eq.total, 0);
-  const availableUnits = equipment.reduce((sum, eq) => sum + eq.available, 0);
+  // Stats calculation using unified available stock formula
+  const totalUnits = equipment.reduce((sum, eq) => sum + getEquipmentTotal(eq), 0);
+  const availableUnits = equipment.reduce((sum, eq) => sum + getEquipmentAvailable(eq), 0);
   const activeBorrows = userRequests
     .filter(r => r.status === 'approved')
     .reduce((sum, r) => {
       const items = r.items && r.items.length > 0 ? r.items : [{ equipmentId: r.equipmentId || '', quantity: r.quantity || 0 }];
       return sum + items.reduce((s, it) => s + it.quantity, 0);
     }, 0);
-  const forRepairUnits = equipment.reduce((sum, eq) => sum + eq.inRepair, 0);
+  const forRepairUnits = equipment.reduce((sum, eq) => sum + (eq.inRepair || 0), 0);
 
   // Dynamic distinct categories
   const distinctCategories = Array.from(new Set(equipment.map(e => e.category))).filter((cat): cat is string => Boolean(cat));
@@ -87,7 +87,7 @@ export default function BorrowerDashboard() {
 
   const getCategoryStats = (catName: string) => {
     const items = equipment.filter(e => e.category.toLowerCase() === catName.toLowerCase());
-    const totalAvail = items.reduce((sum, e) => sum + e.available, 0);
+    const totalAvail = items.reduce((sum, e) => sum + getEquipmentAvailable(e), 0);
     return { count: items.length, totalAvail };
   };
 
@@ -121,7 +121,7 @@ export default function BorrowerDashboard() {
   };
 
   const openNewBorrowRequest = () => {
-    const firstAvailable = equipment.find(e => e.available > 0) || equipment[0];
+    const firstAvailable = equipment.find(e => getEquipmentAvailable(e) > 0) || equipment[0];
     if (firstAvailable) {
       setBorrowCart([{ equipmentId: firstAvailable.id, quantity: 1 }]);
       setPurpose('');
@@ -136,8 +136,9 @@ export default function BorrowerDashboard() {
 
     for (const item of borrowCart) {
       const eq = equipment.find(e => e.id === item.equipmentId);
-      if (!eq || item.quantity < 1 || item.quantity > eq.available) {
-        alert(`Invalid quantity for ${eq?.name || 'an item'}. Please check available stock.`);
+      const avail = eq ? getEquipmentAvailable(eq) : 0;
+      if (!eq || item.quantity < 1 || item.quantity > avail) {
+        alert(`Invalid quantity for ${eq?.name || 'an item'}. Maximum available is ${avail} unit(s).`);
         return;
       }
     }
@@ -158,12 +159,12 @@ export default function BorrowerDashboard() {
 
     submitBorrowRequest(newReq);
 
-    // Instant real-time stock deduction for all items in cart
+    // Instant real-time stock deduction for all items in cart using atomic formula
     for (const item of borrowCart) {
       const targetEq = equipment.find(e => e.id === item.equipmentId);
       if (targetEq) {
-        const updatedAvailable = Math.max(0, targetEq.available - item.quantity);
-        const updatedBorrowed = targetEq.borrowed + item.quantity;
+        const updatedBorrowed = (targetEq.borrowed || 0) + item.quantity;
+        const updatedAvailable = computeAvailableUnits(targetEq.total, targetEq.damaged, targetEq.inRepair, updatedBorrowed);
         updateEquipment(targetEq.id, {
           available: updatedAvailable,
           borrowed: updatedBorrowed
@@ -556,7 +557,8 @@ export default function BorrowerDashboard() {
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
                     {filteredEquipment.map(eq => {
-                      const isAvailable = eq.available > 0;
+                      const cardAvail = getEquipmentAvailable(eq);
+                      const isAvailable = cardAvail > 0;
 
                       return (
                         <div 
@@ -565,30 +567,37 @@ export default function BorrowerDashboard() {
                         >
                           <div>
                             {/* Category Badge and Available Count */}
-                            <div className="flex justify-between items-start mb-2">
-                              <span className="inline-flex items-center space-x-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-950/80 text-yellow-300 border border-blue-600/50">
-                                <CategoryIcon category={eq.category} className="w-3 h-3 text-yellow-400" />
-                                <span>{eq.category}</span>
-                              </span>
+                            <div className="flex justify-between items-start mb-2 gap-2">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="inline-flex items-center space-x-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-950/80 text-yellow-300 border border-blue-600/50">
+                                  <CategoryIcon category={eq.category} className="w-3 h-3 text-yellow-400" />
+                                  <span>{eq.category}</span>
+                                </span>
+                                {eq.equipmentCode && (
+                                  <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-yellow-400/20 text-yellow-300 border border-yellow-400/40">
+                                    {eq.equipmentCode}
+                                  </span>
+                                )}
+                              </div>
 
-                              <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
-                                eq.available > 0 
+                              <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full shrink-0 ${
+                                cardAvail > 0 
                                   ? 'bg-yellow-400/20 text-yellow-300 border border-yellow-400/50' 
-                                  : eq.damaged > 0
+                                  : (eq.damaged || 0) > 0
                                     ? 'bg-red-950/70 text-red-300 border border-red-700/60'
-                                    : eq.inRepair > 0
+                                    : (eq.inRepair || 0) > 0
                                       ? 'bg-amber-950/70 text-amber-300 border border-amber-700/60'
-                                      : eq.borrowed > 0
+                                      : (eq.borrowed || 0) > 0
                                         ? 'bg-blue-950/80 text-blue-300 border border-blue-700/60'
                                         : 'bg-slate-800/80 text-slate-300 border border-slate-700'
                               }`}>
-                                {eq.available > 0 
-                                  ? `${eq.available} Available` 
-                                  : eq.damaged > 0 
+                                {cardAvail > 0 
+                                  ? `${cardAvail} Available` 
+                                  : (eq.damaged || 0) > 0 
                                     ? 'Damaged' 
-                                    : eq.inRepair > 0 
+                                    : (eq.inRepair || 0) > 0 
                                       ? 'In Repair' 
-                                      : eq.borrowed > 0 
+                                      : (eq.borrowed || 0) > 0 
                                         ? 'Borrowed Out' 
                                         : 'Out of Stock'}
                               </span>
@@ -615,14 +624,26 @@ export default function BorrowerDashboard() {
                                   <span className="text-white font-bold text-xs leading-tight">{eq.location || 'Main Sports Storage'}</span>
                                 </div>
                               </div>
-                              <div className="flex items-center space-x-2 text-[10px] text-slate-300 pt-1">
-                                <span className="font-bold text-yellow-400">Available: {eq.available}</span>
+                              <div className="flex items-center space-x-2 text-[10px] text-slate-300 pt-1 flex-wrap gap-y-1">
+                                <span className="font-bold text-yellow-400">Available: {cardAvail}</span>
                                 <span className="text-slate-500">•</span>
-                                <span className="text-slate-300">Borrowed: {eq.borrowed}</span>
-                                {eq.inRepair > 0 && (
+                                <span className="text-slate-300">Total: {getEquipmentTotal(eq)}</span>
+                                {(eq.borrowed || 0) > 0 && (
+                                  <>
+                                    <span className="text-slate-500">•</span>
+                                    <span className="text-blue-300">Borrowed: {eq.borrowed}</span>
+                                  </>
+                                )}
+                                {(eq.inRepair || 0) > 0 && (
                                   <>
                                     <span className="text-slate-500">•</span>
                                     <span className="text-amber-400 font-semibold">Repair: {eq.inRepair}</span>
+                                  </>
+                                )}
+                                {(eq.damaged || 0) > 0 && (
+                                  <>
+                                    <span className="text-slate-500">•</span>
+                                    <span className="text-red-400 font-semibold">Damaged: {eq.damaged}</span>
                                   </>
                                 )}
                               </div>
@@ -749,7 +770,7 @@ export default function BorrowerDashboard() {
                   <button
                     type="button"
                     onClick={() => {
-                      const avail = equipment.filter(e => e.available > 0);
+                      const avail = equipment.filter(e => getEquipmentAvailable(e) > 0);
                       const unselected = avail.find(e => !borrowCart.some(item => item.equipmentId === e.id));
                       const target = unselected || avail[0] || equipment[0];
                       if (target) {
@@ -766,6 +787,7 @@ export default function BorrowerDashboard() {
                 <div className="space-y-3">
                   {borrowCart.map((cartItem, idx) => {
                     const currentEq = equipment.find(e => e.id === cartItem.equipmentId);
+                    const currAvail = currentEq ? getEquipmentAvailable(currentEq) : 1;
                     return (
                       <div key={idx} className="bg-[#07172f] p-3.5 rounded-xl border border-blue-500/40 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                         <div className="flex-1 w-full sm:w-auto">
@@ -780,11 +802,14 @@ export default function BorrowerDashboard() {
                             }}
                             className="w-full bg-[#0a1c38] border border-blue-500/40 rounded-lg px-3 py-2 text-xs text-white font-semibold focus:outline-none focus:border-yellow-400 transition"
                           >
-                            {equipment.map(eq => (
-                              <option key={eq.id} value={eq.id} disabled={eq.available <= 0} className="bg-[#0a1c38] text-white">
-                                {eq.name} ({eq.category}) — {eq.available} available {eq.available <= 0 ? '[Out]' : ''}
-                              </option>
-                            ))}
+                            {equipment.map(eq => {
+                              const eqAvail = getEquipmentAvailable(eq);
+                              return (
+                                <option key={eq.id} value={eq.id} disabled={eqAvail <= 0} className="bg-[#0a1c38] text-white">
+                                  {eq.equipmentCode ? `[${eq.equipmentCode}] ` : ''}{eq.name} ({eq.category}) — {eqAvail} available {eqAvail <= 0 ? '[Out]' : ''}
+                                </option>
+                              );
+                            })}
                           </select>
                         </div>
 
@@ -799,7 +824,7 @@ export default function BorrowerDashboard() {
                             }}
                             className="w-full bg-[#0a1c38] border border-blue-500/40 rounded-lg px-3 py-2 text-xs text-yellow-400 font-bold focus:outline-none focus:border-yellow-400 transition"
                           >
-                            {Array.from({ length: Math.max(1, currentEq?.available || 1) }, (_, i) => i + 1).map(num => (
+                            {Array.from({ length: Math.max(1, currAvail) }, (_, i) => i + 1).map(num => (
                               <option key={num} value={num} className="bg-[#0a1c38] text-yellow-400 font-bold">
                                 {num} {num === 1 ? 'Unit' : 'Units'}
                               </option>
