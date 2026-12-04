@@ -201,14 +201,14 @@ export default function PublicDashboard() {
                     <th className="px-6 py-4 font-bold text-center">Borrowed</th>
                     <th className="px-6 py-4 font-bold text-center">In Repair</th>
                     <th className="px-6 py-4 font-bold text-center">Damaged</th>
-                    <th className="px-6 py-4 font-bold text-center">Status</th>
+                    
                     <th className="px-6 py-4 font-bold text-center">Last Checked</th>
                   </tr>
                 </thead>
                 <tbody className={`divide-y ${isLight ? 'divide-slate-100' : 'divide-blue-700/30'}`}>
               {filteredEquipment.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className={`px-6 py-12 text-center text-sm font-medium ${isLight ? 'text-[#0a1c38]' : 'text-slate-300'}`}>
+                  <td colSpan={9} className={`px-6 py-12 text-center text-sm font-medium ${isLight ? 'text-[#0a1c38]' : 'text-slate-300'}`}>
                     No equipment found in {selectedCategory === 'All' ? 'inventory' : selectedCategory}.
                   </td>
                 </tr>
@@ -251,19 +251,6 @@ export default function PublicDashboard() {
                       <td className={`px-6 py-4 text-center font-semibold ${isLight ? 'text-blue-900' : 'text-blue-200'}`}>{eq.borrowed || 0}</td>
                       <td className="px-6 py-4 text-center text-amber-600 font-semibold">{eq.inRepair || 0}</td>
                       <td className="px-6 py-4 text-center text-red-600 font-semibold">{eq.damaged || 0}</td>
-                      <td className="px-6 py-4 text-center">
-                        {eqAvail > 0 ? (
-                          <span className={`text-xs font-bold px-3 py-1.5 rounded-full shadow-xs border ${isLight ? 'text-emerald-900 bg-emerald-50 border-emerald-200' : 'text-yellow-300 bg-yellow-400/20 border-yellow-400/50'}`}>Available</span>
-                        ) : (eq.damaged || 0) > 0 ? (
-                          <span className="text-xs font-bold text-red-700 bg-red-50 border border-red-200 px-3 py-1.5 rounded-full shadow-xs">Damaged</span>
-                        ) : (eq.inRepair || 0) > 0 ? (
-                          <span className="text-xs font-bold text-amber-700 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-full shadow-xs">In Repair</span>
-                        ) : (eq.borrowed || 0) > 0 ? (
-                          <span className="text-xs font-bold text-blue-700 bg-blue-50 border border-blue-200 px-3 py-1.5 rounded-full shadow-xs">Borrowed</span>
-                        ) : (
-                          <span className={`text-xs font-bold px-3 py-1.5 rounded-full shadow-xs border ${isLight ? 'text-slate-700 bg-slate-100 border-slate-200' : 'text-slate-300 bg-slate-800/80 border-slate-700'}`}>Out of Stock</span>
-                        )}
-                      </td>
                       <td className={`px-6 py-4 text-center text-xs font-medium ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>{eq.lastChecked || 'N/A'}</td>
                     </tr>
                   );

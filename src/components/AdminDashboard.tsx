@@ -644,7 +644,6 @@ export default function AdminDashboard() {
                       <th className="px-6 py-4 font-bold text-center">Borrowed</th>
                       <th className="px-6 py-4 font-bold text-center">In Repair</th>
                       <th className="px-6 py-4 font-bold text-center">Damaged</th>
-                      <th className="px-6 py-4 font-bold text-center">Status Badge</th>
                       <th className="px-6 py-4 font-bold text-center">Last Checked</th>
                       <th className="px-6 py-4 font-bold text-center">Actions</th>
                     </tr>
@@ -652,7 +651,7 @@ export default function AdminDashboard() {
                   <tbody className={`divide-y ${isLight ? 'divide-slate-100' : 'divide-blue-700/30'}`}>
                     {filteredAdminEquipment.length === 0 ? (
                       <tr>
-                        <td colSpan={10} className={`px-6 py-12 text-center text-xs font-medium ${isLight ? 'text-[#0a1c38]' : 'text-slate-300'}`}>
+                        <td colSpan={9} className={`px-6 py-12 text-center text-xs font-medium ${isLight ? 'text-[#0a1c38]' : 'text-slate-300'}`}>
                           No equipment matching your category or search filter.
                         </td>
                       </tr>
@@ -1698,7 +1697,7 @@ export default function AdminDashboard() {
                          <th className="px-4 py-3 font-semibold text-center">Borrowed</th>
                          <th className="px-4 py-3 font-semibold text-center">In Repair</th>
                          <th className="px-4 py-3 font-semibold text-center">Damaged</th>
-                         <th className="px-4 py-3 font-semibold text-center">Status Badge</th>
+                         
                        </tr>
                      </thead>
                      <tbody className="divide-y divide-blue-800/40 print:divide-slate-200">
@@ -1714,19 +1713,6 @@ export default function AdminDashboard() {
                            <td className="px-4 py-3 text-center text-slate-300 print:text-slate-700">{eq.borrowed || 0}</td>
                            <td className="px-4 py-3 text-center text-amber-400 font-bold">{eq.inRepair || 0}</td>
                            <td className="px-4 py-3 text-center text-red-400 font-bold">{eq.damaged || 0}</td>
-                           <td className="px-4 py-3 text-center">
-                             {reportAvail > 0 ? (
-                               <span className="text-xs text-yellow-300 font-bold bg-yellow-400/20 border border-yellow-400/50 px-2.5 py-1 rounded-full">Available</span>
-                             ) : (eq.inRepair || 0) > 0 ? (
-                                <span className="text-xs text-amber-300 font-bold bg-amber-500/20 border border-amber-500/50 px-2.5 py-1 rounded-full">For Repair</span>
-                             ) : (eq.damaged || 0) > 0 ? (
-                                <span className="text-xs text-red-300 font-bold bg-red-500/20 border border-red-500/50 px-2.5 py-1 rounded-full">Damaged</span>
-                             ) : (eq.borrowed || 0) > 0 ? (
-                                <span className="text-xs text-blue-300 font-bold bg-blue-500/20 border border-blue-500/50 px-2.5 py-1 rounded-full">Borrowed</span>
-                             ) : (
-                                <span className="text-xs text-slate-300 font-bold bg-slate-800/80 border border-slate-700 px-2.5 py-1 rounded-full">Out of Stock</span>
-                             )}
-                           </td>
                          </tr>
                        );})}
                      </tbody>
