@@ -720,19 +720,6 @@ export default function AdminDashboard() {
                             <td className={`px-6 py-4 text-center font-semibold ${isLight ? 'text-blue-800' : 'text-blue-200'}`}>{eq.borrowed || 0}</td>
                             <td className={`px-6 py-4 text-center font-semibold ${isLight ? 'text-amber-600' : 'text-amber-400'}`}>{eq.inRepair || 0}</td>
                             <td className={`px-6 py-4 text-center font-semibold ${isLight ? 'text-red-600' : 'text-red-400'}`}>{eq.damaged || 0}</td>
-                            <td className="px-6 py-4 text-center">
-                              {itemAvailable > 0 ? (
-                                <span className="text-xs font-bold text-yellow-300 bg-yellow-400/20 border border-yellow-400/50 px-2.5 py-1 rounded-full shadow-xs">Available</span>
-                              ) : (eq.damaged || 0) > 0 ? (
-                                <span className="text-xs font-bold text-red-300 bg-red-950/70 border border-red-700/60 px-2.5 py-1 rounded-full shadow-xs">Damaged</span>
-                              ) : (eq.inRepair || 0) > 0 ? (
-                                <span className="text-xs font-bold text-amber-300 bg-amber-950/70 border border-amber-700/60 px-2.5 py-1 rounded-full shadow-xs">In Repair</span>
-                              ) : (eq.borrowed || 0) > 0 ? (
-                                <span className="text-xs font-bold text-blue-300 bg-blue-950/80 border border-blue-700/60 px-2.5 py-1 rounded-full shadow-xs">Borrowed</span>
-                              ) : (
-                                <span className="text-xs font-bold text-slate-300 bg-slate-800/80 border border-slate-700 px-2.5 py-1 rounded-full shadow-xs">Out of Stock</span>
-                              )}
-                            </td>
                             <td className={`px-6 py-4 text-center text-xs ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>{eq.lastChecked || 'N/A'}</td>
                             <td className="px-6 py-4 text-center">
                               <div className="flex items-center justify-center gap-1.5">
