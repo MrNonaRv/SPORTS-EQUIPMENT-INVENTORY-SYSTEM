@@ -355,8 +355,18 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         }
       } else if (!snapshot.empty) {
         const loadedRequests: BorrowRequest[] = [];
+        const now = new Date();
         snapshot.forEach((d) => {
-          loadedRequests.push(d.data() as BorrowRequest);
+          const req = d.data() as BorrowRequest;
+          if (req.status === 'pending') {
+            const returnTime = new Date(req.returnDate);
+            const pickupTime = new Date(req.pickupDate);
+            if ((!isNaN(returnTime.getTime()) && returnTime < now) || (isNaN(returnTime.getTime()) && !isNaN(pickupTime.getTime()) && pickupTime < now)) {
+              req.status = 'expired';
+              updateDoc(doc(db, 'requests', req.id), { status: 'expired' }).catch(err => console.error('Failed to expire request:', err));
+            }
+          }
+          loadedRequests.push(req);
         });
         // Sort newest first
         loadedRequests.sort((a, b) => new Date(b.requestDate).getTime() - new Date(a.requestDate).getTime());

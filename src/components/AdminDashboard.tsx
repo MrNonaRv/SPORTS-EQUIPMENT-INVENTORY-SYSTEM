@@ -2176,6 +2176,8 @@ function StatusBadge({ status }: { status: string }) {
   if (status === 'declined') return <span className="bg-red-500/20 text-red-300 border border-red-500/50 px-3 py-1 rounded-full shadow-xs text-xs font-bold">Declined</span>;
   if (status === 'returned') return <span className="bg-blue-500/20 text-blue-300 border border-blue-500/50 px-3 py-1 rounded-full shadow-xs text-xs font-bold">Returned</span>;
   if (status === 'return_pending') return <span className="bg-blue-500/20 text-blue-300 border border-blue-500/50 px-3 py-1 rounded-full shadow-xs text-xs font-bold">Return Requested</span>;
+  if (status === 'cancelled') return <span className="bg-slate-500/20 text-slate-300 border border-slate-500/50 px-3 py-1 rounded-full shadow-xs text-xs font-bold">Cancelled</span>;
+  if (status === 'expired') return <span className="bg-amber-500/20 text-amber-300 border border-amber-500/50 px-3 py-1 rounded-full shadow-xs text-xs font-bold">Expired</span>;
   return null;
 }
 

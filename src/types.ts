@@ -35,7 +35,7 @@ export type EquipmentConditionAction =
   | 'restore_from_repair'
   | 'restore_from_damaged';
 
-export type RequestStatus = 'pending' | 'approved' | 'declined' | 'returned' | 'return_pending' | 'overdue';
+export type RequestStatus = 'pending' | 'approved' | 'declined' | 'returned' | 'return_pending' | 'overdue' | 'cancelled' | 'expired';
 
 export interface BorrowRequestItem {
   equipmentId: string;
