@@ -159,19 +159,6 @@ export default function BorrowerDashboard() {
 
     submitBorrowRequest(newReq);
 
-    // Instant real-time stock deduction for all items in cart using atomic formula
-    for (const item of borrowCart) {
-      const targetEq = equipment.find(e => e.id === item.equipmentId);
-      if (targetEq) {
-        const updatedBorrowed = (targetEq.borrowed || 0) + item.quantity;
-        const updatedAvailable = computeAvailableUnits(targetEq.total, targetEq.damaged, targetEq.inRepair, updatedBorrowed);
-        updateEquipment(targetEq.id, {
-          available: updatedAvailable,
-          borrowed: updatedBorrowed
-        });
-      }
-    }
-
     setBorrowSuccessAlert(`Borrow request with ${borrowCart.length} item(s) submitted successfully!`);
     setBorrowModalOpen(false);
     setBorrowCart([]);
@@ -312,7 +299,7 @@ export default function BorrowerDashboard() {
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-full overflow-x-hidden">
           {/* TAB 1: OVERVIEW DASHBOARD */}
           {activeTab === 'dashboard' && (
-            <div className="max-w-5xl mx-auto">
+            <div className="w-full">
               <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
                 <div>
                   <h2 className="text-2xl font-bold text-white mb-1 font-display tracking-wide uppercase">Personal Overview Dashboard</h2>
@@ -436,7 +423,7 @@ export default function BorrowerDashboard() {
 
           {/* TAB 2: CATEGORIZED BORROWING SYSTEM (Full-width clean grid without voucher sidebar) */}
           {activeTab === 'borrow' && (
-            <div className="max-w-7xl mx-auto">
+            <div className="w-full">
               {/* Header Title & Description */}
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
                 <div>
@@ -694,7 +681,7 @@ export default function BorrowerDashboard() {
 
           {/* TAB 3: NOTIFICATIONS */}
           {activeTab === 'notifications' && (
-            <div className="max-w-3xl mx-auto">
+            <div className="w-full">
               <h2 className="text-2xl font-bold text-white mb-1 font-display tracking-wide uppercase">Borrow &amp; Account Notifications</h2>
               <p className="text-slate-300 text-sm mb-6">Real-time alerts regarding registration status, request approvals, and return deadlines.</p>
 
